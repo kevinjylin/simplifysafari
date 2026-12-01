@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Mock career site with an embedded application</title>
+    <style>
+      body { margin: 0; font: 14px/1.4 -apple-system, sans-serif; }
+      header, footer { height: 600px; padding: 24px; background: #f4f4f6; box-sizing: border-box; }
+      iframe { display: block; width: 700px; height: 4470px; border: 0; }
+    </style>
+  </head>
+  <body>
+    <header>The form below is in a frame as tall as the form, on another origin. The card should stay in the window's view.</header>
+    <iframe id="frame" scrolling="no" title="Mock application"></iframe>
+    <footer>Career site footer</footer>
+    <script>
+      // localhost and 127.0.0.1 are different origins, so one server plays both sites.
+      const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+      document.getElementById('frame').src = `http://${other}:${location.port}/test/fixture/greenhouse.html?manual`;
+    </script>
+  </body>
+</html>

@@ -24,11 +24,12 @@
 
   const STYLE = `
     :host { all: initial; }
+    :host([hidden]) { display: none !important; } /* "all: initial" drops the browser's own [hidden] rule */
     .card {
       font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
       color: #1d1d1f; background: #fff; border: 1px solid rgba(0,0,0,.12);
       border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.18);
-      width: 280px; max-height: 70vh; display: flex; flex-direction: column; overflow: hidden;
+      width: 280px; max-height: var(--applyfill-max-height, 70vh); display: flex; flex-direction: column; overflow: hidden;
     }
     .card.compact { width: auto; }
     .head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; }
@@ -48,6 +49,8 @@
     .why { color: #86868b; font-size: 12px; }
     .req { color: #c9372c; font-weight: 600; }
     .foot { display: flex; justify-content: space-between; padding: 6px; }
+    .probe { position: fixed; inset: 0; display: flex; flex-direction: column; visibility: hidden; pointer-events: none; }
+    .probe i { flex: 1; }
     [hidden] { display: none !important; }
     @media (prefers-color-scheme: dark) {
       .card { background: #2c2c2e; color: #f5f5f7; border-color: rgba(255,255,255,.14); }
@@ -197,6 +200,65 @@
     }
     setTimeout(() => (button.textContent = 'Copy field report'), 1500);
   });
+
+  // A career site can embed the form in a frame as tall as the whole form, where
+  // "fixed" means fixed to the frame and the card scrolls away with the page. A
+  // cross-origin frame can't ask where it is on screen, but an IntersectionObserver
+  // reports how much of an element the window shows. So: a column of strips the size
+  // of the frame, each reporting as it scrolls in or out, and the card follows.
+  function keepInView() {
+    const GAP = 20;
+    const probe = document.createElement('div');
+    probe.className = 'probe';
+    probe.setAttribute('aria-hidden', 'true');
+    const strips = Array.from({ length: 40 }, () => document.createElement('i'));
+    probe.append(...strips);
+    shadow.append(probe);
+
+    let view = null;
+    function place() {
+      if (!view) return;
+      const room = view.bottom - view.top;
+      host.style.setProperty('--applyfill-max-height', `${Math.max(room * 0.7, Math.min(200, innerHeight - 2 * GAP))}px`);
+      const height = card.offsetHeight;
+      // Bottom of what's visible, but with the header showing, and never cut off by the frame.
+      let top = Math.max(view.bottom - GAP - height, view.top + 8);
+      top = Math.max(0, Math.min(top, innerHeight - 8 - height));
+      host.style.bottom = 'auto';
+      host.style.top = `${top}px`;
+      host.style.right = `${innerWidth - view.right + GAP}px`;
+    }
+
+    const shown = new Map();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting && e.intersectionRect.height) shown.set(e.target, e.intersectionRect);
+          else shown.delete(e.target);
+        }
+        const rects = [...shown.values()];
+        // Nothing visible (scrolled past, or the card is hidden): leave the card where it was.
+        if (!rects.length) return;
+        view = {
+          top: Math.min(...rects.map((r) => r.top)),
+          bottom: Math.max(...rects.map((r) => r.bottom)),
+          right: Math.max(...rects.map((r) => r.right)),
+        };
+        place();
+      },
+      { threshold: Array.from({ length: 101 }, (_, i) => i / 100) }
+    );
+    const observe = () => {
+      observer.disconnect();
+      shown.clear();
+      for (const strip of strips) observer.observe(strip);
+    };
+    observe();
+    // The frame grows and shrinks with the form, which moves strips without changing how much shows.
+    root.addEventListener('resize', observe);
+    new ResizeObserver(place).observe(card);
+  }
+  if (root.top !== root) keepInView();
 
   // Most application sites are single-page apps: forms appear and disappear without a page
   // load, so watch for them rather than checking once.
